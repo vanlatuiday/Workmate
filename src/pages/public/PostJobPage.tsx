@@ -207,7 +207,7 @@ export default function PostJobPage() {
       return
     }
     toast.success(review.decision === 'approved' ? 'Tin đã được duyệt tự động và đang hiển thị' : 'Tin đã gửi, đang được kiểm tra trước khi hiển thị')
-    timer.current = window.setTimeout(() => (onboarding ? curtainTo('/tuyen-dung', 'Tổng quan') : curtainTo('/tuyen-dung/tin-dang', 'Tin tuyển dụng')), 600)
+    timer.current = window.setTimeout(() => (editing ? curtainTo('/tuyen-dung/tin-dang', 'Tin tuyển dụng') : curtainTo('/tuyen-dung/match', 'Kết nối')), 600)
   }
 
   return (
