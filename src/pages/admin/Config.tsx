@@ -126,7 +126,7 @@ export default function Config() {
           words={form.bannedWords} onChange={(w) => patch({ bannedWords: w })}
         />
         <WordList
-          id={`${uid}-suspect`} title="Đáng ngờ: tin chứa cụm này được giữ lại chờ duyệt" noun="cụm đáng ngờ"
+          id={`${uid}-suspect`} title="Đáng ngờ: tin chứa cụm này được gắn cờ để theo dõi" noun="cụm đáng ngờ"
           words={form.suspectWords ?? []} onChange={(w) => patch({ suspectWords: w })}
         />
 
