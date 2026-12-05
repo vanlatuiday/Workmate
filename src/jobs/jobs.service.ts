@@ -10,10 +10,7 @@ import { phraseHits, reviewJob } from './flags'
 import { DEFAULT_DURATION_DAYS, type CreateJobDto, type UpdateJobDto } from './jobs.dto'
 import { salaryLabelOf, shiftLabelOf } from './labels'
 
-/**
- * Kết quả tự lọc trả cho nhà tuyển dụng. Chỉ nêu cụm từ cấm tuyệt đối; dấu hiệu đáng ngờ chỉ admin thấy
- * (nói ra thì kẻ gian biết đường lách) — tin bị giữ chỉ hiện "đang được kiểm tra".
- */
+/** Kết quả kiểm tra khi nhà tuyển dụng đăng hoặc sửa tin. */
 export interface JobReviewResult { decision: 'approved' | 'pending' | 'rejected'; banned: string[] }
 export type JobWithReview = CatalogJob & { review: JobReviewResult }
 
@@ -54,27 +51,19 @@ export class JobsService {
     if (min > max) throw new BadRequestException('Lương tối thiểu không được lớn hơn lương tối đa')
   }
 
-  /**
-   * Tự lọc sau khi đăng / sửa tin:
-   * - có cụm cấm tuyệt đối → tự từ chối (kèm lý do nêu cụm từ)
-   * - có dấu hiệu đáng ngờ → giữ chờ admin
-   * - sạch + mã số doanh nghiệp đang hoạt động + công ty không bị khóa → tự duyệt
-   * `manualHold`: admin từng tự tay từ chối / ẩn tin này → sửa xong vẫn phải chờ admin, không tự duyệt
-   */
+  /** Tự đăng tin không vi phạm, trừ khi doanh nghiệp bị khóa hoặc tin cần admin duyệt lại. */
   private async autoModerate(job: Parameters<CatalogService['toJob']>[0], user: AuthUser, manualHold = false): Promise<JobWithReview> {
     const [cfg, company] = await Promise.all([
       this.config.get(),
-      this.prisma.company.findUnique({ where: { id: job.companyId }, select: { taxLookup: true, demoTaxOnboarding: true, locked: true, name: true } }),
+      this.prisma.company.findUnique({ where: { id: job.companyId }, select: { locked: true, name: true } }),
     ])
-    const { banned: inJob, signals } = reviewJob(job, cfg)
+    const { banned: inJob } = reviewJob(job, cfg)
     // Tên công ty chứa cụm cấm tuyệt đối → mọi tin của công ty bị từ chối (tên hiện trên từng tin)
     const inName = phraseHits(company?.name ?? '', cfg.bannedWords).hits.filter((w) => !inJob.includes(w))
     const banned = [...inJob, ...inName]
-    const taxActive = (company?.taxLookup as { result?: string } | null)?.result === 'active'
-      && !(company?.demoTaxOnboarding && (company.taxLookup as { source?: string } | null)?.source === 'mock')
     const decision: JobReviewResult['decision'] = banned.length
       ? 'rejected'
-      : !signals.length && taxActive && !company?.locked && !manualHold ? 'approved' : 'pending'
+      : company && !company.locked && !manualHold ? 'approved' : 'pending'
     const updated = await this.prisma.job.update({
       where: { id: job.id },
       data: {
@@ -156,7 +145,7 @@ export class JobsService {
       // Không gửi nhãn mới mà lương / ca đổi → dựng lại nhãn từ giá trị mới
       salaryLabel: dto.salaryLabel || (dto.salaryMinK !== undefined || dto.salaryMaxK !== undefined ? salaryLabelOf(min, max) : cur.salaryLabel),
       shiftLabel: dto.shiftLabel ?? (dto.slots !== undefined ? shiftLabelOf(slots) : cur.shiftLabel),
-      // Sửa xong phải được quản trị viên duyệt lại; xóa lý do từ chối / ẩn cũ
+      // Chờ kết quả kiểm tra nội dung đã sửa.
       moderation: 'pending',
       moderationReason: null,
       moderatedAt: null,

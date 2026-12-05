@@ -1,9 +1,6 @@
 import type { SystemConfigDto } from '../catalog/catalog.types'
 
-// Tự lọc tin đăng (2026-11-15, chủ dự án chốt):
-// - Từ "cấm tuyệt đối" (config.bannedWords) → tự từ chối, báo rõ cụm từ cho nhà tuyển dụng.
-// - Từ "đáng ngờ" (config.suspectWords) + các dấu hiệu dưới đây → giữ chờ admin, KHÔNG nói cho nhà tuyển dụng.
-// - Không dính gì + mã số doanh nghiệp đang hoạt động → tự duyệt (quyết định ở JobsService).
+// Cụm từ cấm tuyệt đối dùng để từ chối tin. Các dấu hiệu đáng ngờ là cờ cho admin theo dõi.
 
 /** Bỏ dấu, đ → d, chữ thường */
 export const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase()
@@ -62,7 +59,7 @@ const BIG_INCOME_MILLION = 15
 export interface JobReview {
   /** Cụm từ cấm tuyệt đối tìm thấy → tự từ chối */
   banned: string[]
-  /** Dấu hiệu đáng ngờ / thiếu sót → giữ cho admin (chỉ admin thấy) */
+  /** Dấu hiệu đáng ngờ hoặc thiếu sót để admin theo dõi */
   signals: string[]
 }
 
@@ -87,7 +84,7 @@ export function reviewJob(job: FlagInput, config: Config): JobReview {
   const bannedCheck = phraseHits(text, config.bannedWords)
   const banned = bannedCheck.hits
   const signals: string[] = []
-  if (bannedCheck.negated.length) signals.push(`Nhắc tới cụm từ cấm kèm phủ định (cần xem): ${bannedCheck.negated.join(', ')}`)
+  if (bannedCheck.negated.length) signals.push(`Nhắc tới cụm từ cấm kèm phủ định: ${bannedCheck.negated.join(', ')}`)
 
   // Thiếu sót / lương thấp (đã có từ trước)
   if (job.salaryMaxK > 0 && job.salaryMaxK < config.minWageK) signals.push(`Lương thấp bất thường (dưới ${config.minWageK}.000đ/giờ)`)

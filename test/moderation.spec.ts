@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { phraseHits, reviewJob, type FlagInput } from '../src/jobs/flags'
+import { JobsService } from '../src/jobs/jobs.service'
 import { DEFAULT_CONFIG } from '../src/common/system-config.service'
 
 const cfg = DEFAULT_CONFIG
@@ -26,7 +27,7 @@ test('lách bằng dấu chấm / khoảng trắng chèn giữa chữ vẫn bị
   }
 })
 
-test('phủ định: "không thu phí hồ sơ" không bị tự từ chối mà chỉ giữ lại cho admin', () => {
+test('phủ định: "không thu phí hồ sơ" được gắn cờ cho admin theo dõi', () => {
   for (const d of ['Không thu phí hồ sơ, không đặt cọc.', 'Cam kết miễn phí hồ sơ', 'Tuyệt đối không yêu cầu chuyển khoản trước']) {
     const r = reviewJob(job({ description: d }), cfg)
     assert.deepEqual(r.banned, [], d)
@@ -70,4 +71,29 @@ test('cụm phạm pháp trong tên công ty bị bắt, kể cả viết tách'
   assert.deepEqual(phraseHits('Công ty Trách Nhiệm buôn người', cfg.bannedWords).hits, ['buôn người'])
   assert.deepEqual(phraseHits('Dịch vụ m.ạ.i d.â.m', cfg.bannedWords).hits, ['mại dâm'])
   assert.deepEqual(phraseHits('Nhóm Dịch Vụ Sông Hàn', cfg.bannedWords).hits, [])
+})
+
+test('đăng tin tự động theo từ cấm, kể cả khi có dấu hiệu đáng ngờ hoặc chưa tra mã số thuế', async () => {
+  for (const [description, company, expected] of [
+    ['Pha chế và dọn quầy.', { name: 'Công ty Sông Hàn', locked: false }, 'approved'],
+    ['Liên hệ qua Zalo.', { name: 'Công ty Sông Hàn', locked: false }, 'approved'],
+    ['Ứng viên cần đặt cọc 200k.', { name: 'Công ty Sông Hàn', locked: false }, 'rejected'],
+    ['Pha chế và dọn quầy.', { name: 'Công ty buôn người', locked: false }, 'rejected'],
+    ['Pha chế và dọn quầy.', { name: 'Công ty Sông Hàn', locked: true }, 'pending'],
+  ] as const) {
+    const prisma = {
+      company: { findUnique: async () => company },
+      job: {
+        create: async ({ data }: { data: object }) => ({ ...data, id: 'job' }),
+        update: async ({ data }: { data: object }) => ({ ...job({ description }), companyId: 'company', id: 'job', ...data }),
+      },
+    }
+    const catalog = { companyIdOf: async () => 'company', originOf: async () => ({}), toJob: (row: object) => row }
+    const service = new JobsService(prisma as never, catalog as never, { get: async () => cfg } as never)
+    const result = await service.create({ id: 'recruiter' } as never, {
+      ...job({ description }), district: 'Hải Châu', photo: { url: 'https://example.com/job.webp' },
+    } as never)
+    assert.equal(result.review.decision, expected, description)
+    assert.equal(result.moderation, expected, description)
+  }
 })
